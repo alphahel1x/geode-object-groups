@@ -1,5 +1,5 @@
 #include "EditorUI.hpp"
-#include <alphalaneous.editortab_api/include/EditorTabAPI.hpp>
+#include <alphalaneous.editortab_api/API.hpp>
 // #include <alphalaneous.tinker/include/ObjectTooltips.hpp>
 // #include <alphalaneous.tinker/include/UIScaling.hpp>
 
@@ -159,38 +159,35 @@ bool MyEditorUI::init(LevelEditorLayer* editorLayer) {
 	}
 	Global::get().m_pinnedGroupsStates.clear();
 
-	// add toggleMode() callback because EditorTabAPI breaks this hook
-	alpha::editor_tabs::addModeSwitchCallback([this](auto id){
-		bool isBuildMode = id == alpha::editor_tabs::BUILD;
-		if (auto menu = m_fields->rowMenu) {
-			menu->setVisible(isBuildMode && Global::get().m_isEditMode);
-			m_fields->rowMenu2->setVisible(false);
-			m_fields->buildTabRightMenu->setVisible(isBuildMode);
-			m_fields->buildTabLeftMenu->setVisible(isBuildMode);
-		}
-		if (m_fields->pinnedGroupsNode) {
-			m_fields->pinnedGroupsNode->setVisible(isBuildMode);
-		}
-	});
+	// Editor Tab API v3 sends a mode event when the build mode becomes visible.
+	if (auto buildMode = alpha::editor_tabs::getMode(alpha::editor_tabs::Build)) {
+		addEventListener(alpha::editor_tabs::Mode::SwitchModeEvent(buildMode), [this](bool isBuildMode) {
+			if (auto menu = m_fields->rowMenu) {
+				menu->setVisible(isBuildMode && Global::get().m_isEditMode);
+				m_fields->rowMenu2->setVisible(false);
+				m_fields->buildTabRightMenu->setVisible(isBuildMode);
+				m_fields->buildTabLeftMenu->setVisible(isBuildMode);
+			}
+			if (m_fields->pinnedGroupsNode) {
+				m_fields->pinnedGroupsNode->setVisible(isBuildMode);
+			}
+		});
+	}
 
-	// add tab switch callback to hide and show groups
-	alpha::editor_tabs::addTabSwitchCallback([this](auto id) {
-		if (auto group = getOpenedOrHoveredGroupV2()) {
-			if (auto tabRes = alpha::editor_tabs::nodeForTab(id)) {
-				if (tryGetBarInfo(**tabRes)) { // make sure this is my tab
-					auto bar = static_cast<EditButtonBar*>(**tabRes);
-					if (bar->m_buttonArray->containsObject(group->getCmi())) {
-						group->setVisible(true);
-						return;
-					}
+	// Tab events are attached to this editor and removed when it is destroyed.
+	for (auto const& tab : alpha::editor_tabs::getAllTabs()) {
+		addEventListener(alpha::editor_tabs::Tab::SwitchTabEvent(tab.get()), [this, tab = tab.get()](bool show) {
+			if (show) {
+				if (auto group = getOpenedOrHoveredGroupV2()) {
+					auto bar = tab->getNode();
+					group->setVisible(bar && tryGetBarInfo(bar) && bar->m_buttonArray->containsObject(group->getCmi()));
 				}
 			}
-			group->setVisible(false);
-		}
-	});
+		});
+	}
 
 	// keybinds
-	addEventListener(KeybindSettingPressedEventV3(GEODE_MOD_ID, "goto-object"), [this](const Keybind& keybind, bool down, bool repeat, double timestamp) {
+	addEventListener(KeybindSettingPressedEventV3(Mod::get(), "goto-object"), [this](const Keybind& keybind, bool down, bool repeat, double timestamp) {
 		if (down && !repeat) {
 			auto selected = getSelectedObjects();
 			if (auto obj = static_cast<GameObject*>(selected->firstObject())) {
@@ -205,7 +202,7 @@ bool MyEditorUI::init(LevelEditorLayer* editorLayer) {
 		return ListenerResult::Propagate;
 	});
 
-	addEventListener(KeybindSettingPressedEventV3(GEODE_MOD_ID, "close-all"), [this](const Keybind& keybind, bool down, bool repeat, double timestamp) {
+	addEventListener(KeybindSettingPressedEventV3(Mod::get(), "close-all"), [this](const Keybind& keybind, bool down, bool repeat, double timestamp) {
 		if (down && !repeat) {
 			auto arr = CCArray::create();
 			arr->addObjectsFromArray(m_fields->pinnedGroupsNode->getChildren());

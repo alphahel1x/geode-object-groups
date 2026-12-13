@@ -4,7 +4,7 @@
 #include "popups/DeleteGroupActionPopup.hpp"
 #include "popups/SearchPopup.hpp"
 #include "ObjectFoundEvent.hpp"
-#include <alphalaneous.editortab_api/include/EditorTabAPI.hpp>
+#include <alphalaneous.editortab_api/API.hpp>
 
 // mathematically correct a % b
 inline int mod(int a, int b) {return (a % b + b) % b;}
@@ -20,10 +20,6 @@ static void setTabIcons(CCMenuItemToggler* toggler, CCNode* on, CCNode* off){
 	offBtnSprite->addChildAtPosition(off, Anchor::Center, ccp(0, -1));
 }
 
-
-static std::string convertToEditorTabApiTabId(const std::string &normalId) {
-	return utils::string::replace(normalId, "-tab-bar", "");
-}
 
 struct BarSize {int rows; int cols;};
 
@@ -284,24 +280,18 @@ void MyEditorUI::setupExtraTabs(std::set<uint8_t> const &which) {
 
 		std::string tabId = fmt::format("extra-tab-{}"_spr, i+1);
 
-		alpha::editor_tabs::addTab(tabId, alpha::editor_tabs::BUILD,
-			[this, sz, i] { // Crate the tab
-				auto ret = alpha::editor_tabs::createEditButtonBar({});
-				ret->m_hasCreateItems = true;
+		auto mode = alpha::editor_tabs::getMode(alpha::editor_tabs::Build);
+		if (!mode) return;
+		auto bar = alpha::editor_tabs::EditorTab::create(CCArray::create(), 13+i, true);
+		if (!bar) continue;
+		bar->setUserObject(BAR_USER_OBJ_ID, new BarInfo(13+i));
+		loadGroups(bar, bar->m_buttonArray, 13+i, sz.cols, sz.rows, true);
+		auto tab = mode->createTab(tabId, bar, CCSprite::create());
+		if (!tab) continue;
 
-				ret->setUserObject(BAR_USER_OBJ_ID, new BarInfo(13+i));
-				loadGroups(ret, ret->m_buttonArray, 13+i, sz.cols, sz.rows, true);
-
-				return ret;
-			}, 
-			[] {
-				return CCSprite::create();
-			}
-		);
-
-		if (auto toggler = alpha::editor_tabs::togglerForTab(tabId)) {
+		if (auto toggler = tab->getTabToggler()) {
 			auto objStr = Mod::get()->getSavedValue<std::string>(fmt::format("tab_{}_icon", 13+i), "");
-			setSpiteToTabByIndexFromString(objStr, *toggler, 13+i);
+			setSpiteToTabByIndexFromString(objStr, toggler, 13+i);
 		}
 	}
 }
@@ -314,16 +304,17 @@ void MyEditorUI::setupVanillaTabs() {
 	for (int i = 0; i < 13; i++) {
 		auto tabId = vanillaTabsInfo[i].barId;
 		
-		if (auto bar = static_cast<EditButtonBar*>(getChildByID(tabId))) {
+		auto bar = static_cast<EditButtonBar*>(getChildByID(tabId));
+		if (bar) {
 			bar->setUserObject(BAR_USER_OBJ_ID, new BarInfo(i));
 			loadGroups(bar, bar->m_buttonArray, i, sz.cols, sz.rows, true);
 		}
 
-		auto shortTabId = convertToEditorTabApiTabId(tabId);
-		if (auto toggler = alpha::editor_tabs::togglerForTab(shortTabId)) {
+		if (auto tab = bar ? alpha::editor_tabs::getTabByNode(typeinfo_cast<alpha::editor_tabs::EditorTab*>(bar)) : nullptr; tab && tab->getTabToggler()) {
+			auto toggler = tab->getTabToggler();
 			auto objStr = Mod::get()->getSavedValue<std::string>(fmt::format("tab_{}_icon", i), "");
 			if (!objStr.empty()) {
-				setSpiteToTabByIndexFromString(objStr, static_cast<CCMenuItemToggler*>(*toggler), i);
+				setSpiteToTabByIndexFromString(objStr, toggler, i);
 			}
 		}
 	}
@@ -627,11 +618,9 @@ void MyEditorUI::updateHover(float dt) {
 
 // helper function to find out whether my tab is opened now
 EditButtonBar* MyEditorUI::getCurrentTabIfAllowed() {
-	if (auto currTabId = alpha::editor_tabs::getCurrentTab()) {
-		if (auto node = alpha::editor_tabs::nodeForTab(*currTabId)) {
-			if (tryGetBarInfo(*node)) {
-				return static_cast<EditButtonBar*>(**node);
-			}
+	if (auto tab = alpha::editor_tabs::getCurrentTab()) {
+		if (auto node = tab->getNode(); node && tryGetBarInfo(node)) {
+			return node;
 		}
 	}
 	return nullptr;
@@ -831,12 +820,14 @@ void MyEditorUI::onMoveButton(CCObject* sender) {
 			if (index == currentTab->m_buttonArray->count() - 1) sign = 1;
 		}
 		if (sign) { // move to next/prev tab
-			if (auto tabIndex = alpha::editor_tabs::indexForTab(currentTab)) {
+			if (auto tab = alpha::editor_tabs::getTabByNode(typeinfo_cast<alpha::editor_tabs::EditorTab*>(currentTab)); tab && tab->getIndex()) {
+				auto tabIndex = tab->getIndex().unwrap();
+				auto mode = alpha::editor_tabs::getMode(alpha::editor_tabs::Build);
 				for (int i = 1; i < 20; i++) {
-					int tryTabIndex = *tabIndex + i * sign;
-					if (auto tryTab = alpha::editor_tabs::tabForIndex(tryTabIndex, alpha::editor_tabs::BUILD)) {
-						if (tryGetBarInfo(*tryTab)) { // found, move object to this tab
-							auto newTab = static_cast<EditButtonBar*>(**tryTab);
+					int tryTabIndex = static_cast<int>(tabIndex) + i * sign;
+					if (tryTabIndex < 0 || !mode) break;
+					if (auto tryTab = mode->getTabByIndex(tryTabIndex)) {
+						if (auto newTab = tryTab->getNode(); newTab && tryGetBarInfo(newTab)) { // found, move object to this tab
 							newIndex = sign == 1 ? 0 : newTab->m_buttonArray->count(); 
 							newTab->m_buttonArray->insertObject(btn, newIndex);
 							currentTab->m_buttonArray->removeObjectAtIndex(index);
@@ -1144,14 +1135,14 @@ void MyEditorUI::createIconForTheTabFromSelectedObjects() {
 	
 	// set new icon to the current tab (if it's mine)
 	if (auto currentTab = getCurrentTabIfAllowed()) {
-		auto shortTabId = convertToEditorTabApiTabId(currentTab->getID());
-		if (auto toggler = alpha::editor_tabs::togglerForTab(shortTabId)) {
+		if (auto tab = alpha::editor_tabs::getTabByNode(typeinfo_cast<alpha::editor_tabs::EditorTab*>(currentTab)); tab && tab->getTabToggler()) {
+			auto toggler = tab->getTabToggler();
 			std::string str;
 			for (auto* obj : CCArrayExt<GameObject*>(selected)) {
 				str = str.append(obj->getSaveString(levelLayer)).append(";");
 			}
 			if (auto uObj = tryGetBarInfo(currentTab)) {
-				if (setSpiteToTabByIndexFromString(str, *toggler, uObj->m_tabIndx)) {
+				if (setSpiteToTabByIndexFromString(str, toggler, uObj->m_tabIndx)) {
 					Mod::get()->setSavedValue(fmt::format("tab_{}_icon", uObj->m_tabIndx), str);
 					shortAlert(str.empty() ? "Reset icon!" : "Set icon!");
 					return;
@@ -1224,8 +1215,8 @@ matjson::Value MyEditorUI::barToJsonValue(EditButtonBar* bar, std::set<int> &cus
 
 
 void MyEditorUI::execForeachGroup(std::function<void(Group*, int tabIndex)> func, int whatTab) {
-	if (auto allTabs = alpha::editor_tabs::getAllTabs()) {
-		for (auto bar : *allTabs) {
+	for (auto const& tab : alpha::editor_tabs::getAllTabs()) {
+		if (auto bar = tab->getNode()) {
 			if (auto uObj = tryGetBarInfo(bar)) {
 				int tabIdx = uObj->m_tabIndx;
 				if (whatTab != -1 && whatTab != tabIdx) continue;
@@ -1399,18 +1390,18 @@ void MyEditorUI::goToPageWithCmi(CreateMenuItem* target, bool focus) {
 	int const pgSize = sz.cols * sz.rows;
 
 	auto allTabs = alpha::editor_tabs::getAllTabs();
-	if (!allTabs) return;
 
 	// foreach tab
-	for (auto node : *allTabs) {
-		if (!tryGetBarInfo(node)) continue;
+	for (auto const& tab : allTabs) {
+		auto node = tab->getNode();
+		if (!node || !tryGetBarInfo(node)) continue;
 		auto bar = static_cast<EditButtonBar*>(node);
-		auto shortTabId = convertToEditorTabApiTabId(node->getID());
 		
 		// foreach item in my tab
 		for (int i = 0; i < bar->m_buttonArray->count(); i++) {
 			if (target == bar->m_buttonArray->objectAtIndex(i)) {
-				alpha::editor_tabs::switchTab(shortTabId);
+				tab->getMode()->show();
+				tab->show();
 				bar->goToPage(i / pgSize);
 				if (focus) setNewFocusedCmi(target);
 				return;
@@ -1424,13 +1415,12 @@ void MyEditorUI::goToObjectV2(int id, bool playEffect) {
 	int const pgSize = sz.cols * sz.rows;
 
 	auto allTabs = alpha::editor_tabs::getAllTabs();
-	if (!allTabs) return;
 
 	// foreach tab
-	for (auto node : *allTabs) {
-		if (!tryGetBarInfo(node)) continue;
+	for (auto const& tab : allTabs) {
+		auto node = tab->getNode();
+		if (!node || !tryGetBarInfo(node)) continue;
 		auto bar = static_cast<EditButtonBar*>(node);
-		auto shortTabId = convertToEditorTabApiTabId(node->getID());
 		
 		// foreach item in my tab
 		for (int btnIdx = 0; btnIdx < bar->m_buttonArray->count(); btnIdx++) {
@@ -1439,7 +1429,8 @@ void MyEditorUI::goToObjectV2(int id, bool playEffect) {
 			if (cmi->m_objectID != 0) {
 				if (cmi->m_objectID == id) {
 					// found single object
-					alpha::editor_tabs::switchTab(shortTabId);
+					tab->getMode()->show();
+					tab->show();
 					bar->goToPage(btnIdx / pgSize);
 					if (playEffect) playCircleEffectOnCmi(cmi);
 					razoom::ObjectFoundEvent().send(cmi);
@@ -1467,7 +1458,8 @@ void MyEditorUI::goToObjectV2(int id, bool playEffect) {
 								setNewSelectedGroupCmi(cmi);
 							}
 
-							alpha::editor_tabs::switchTab(shortTabId);
+							tab->getMode()->show();
+							tab->show();
 							bar->goToPage(btnIdx / pgSize);
 							razoom::ObjectFoundEvent().send(cmi);
 							if (playEffect) playCircleEffectOnCmi(targetCmi);
@@ -1479,4 +1471,3 @@ void MyEditorUI::goToObjectV2(int id, bool playEffect) {
 		}
 	}
 }
-

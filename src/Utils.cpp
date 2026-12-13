@@ -19,6 +19,7 @@ static const char* bgIdToName[12] = {
 };
 
 BarInfo* tryGetBarInfo(CCNode* editButtonBar) {
+    if (!editButtonBar) return nullptr;
     if (auto uo = editButtonBar->getUserObject(BAR_USER_OBJ_ID)) {
         return static_cast<BarInfo*>(uo);
     }

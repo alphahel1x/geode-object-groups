@@ -1,7 +1,7 @@
 #include "Group.hpp"
 #include "EditorUI.hpp"
 
-#include <alphalaneous.editortab_api/include/EditorTabAPI.hpp>
+#include <alphalaneous.editortab_api/API.hpp>
 
 using namespace matjson;
 
@@ -37,8 +37,9 @@ int writeConfigToJson(asp::fs::PathView filename) {
     std::set<int> custom;
     
     // foreach bar with my user object
-    auto allTabs = alpha::editor_tabs::getAllTabs();
-    for (auto node : *allTabs) {
+	for (auto const& tab : alpha::editor_tabs::getAllTabs()) {
+		auto node = tab->getNode();
+		if (!node) continue;
     	if (auto barInfo = tryGetBarInfo(node)) {
             auto jsonArray = Global::editor()->barToJsonValue(static_cast<EditButtonBar*>(node), custom);
             auto tabIdx = fmt::format("tab_{}", barInfo->m_tabIndx);

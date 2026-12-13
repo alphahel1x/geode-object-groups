@@ -4,7 +4,7 @@
 #include "popups/AddObjectActionPopup.hpp"
 #include "DragLayer.cpp"
 
-#include <alphalaneous.editortab_api/include/EditorTabAPI.hpp>
+#include <alphalaneous.editortab_api/API.hpp>
 
 
 struct GroupItemInfo : public CCObject {
@@ -21,9 +21,9 @@ int getIdForOpenedTab() {
     static const int defaultObjectForTab[] = 
         {83, 467, 1743, 8, 506, 36, 1327, 4065, 1587, 3910, 107, 1707, 899};
     int id = 3823; // :)
-    if (auto tabId = alpha::editor_tabs::getCurrentTab()) {
-        if (auto node = alpha::editor_tabs::nodeForTab(*tabId)) {
-            if (auto uObj = tryGetBarInfo(*node)) {
+    if (auto tab = alpha::editor_tabs::getCurrentTab()) {
+        if (auto node = tab->getNode()) {
+            if (auto uObj = tryGetBarInfo(node)) {
                 int idx = uObj->m_tabIndx;
                 if (idx >= 0 && idx <= 12) {
                     id = defaultObjectForTab[idx];
@@ -1052,4 +1052,3 @@ void Group::updateGroupView() {
         }
     }
 }
-
