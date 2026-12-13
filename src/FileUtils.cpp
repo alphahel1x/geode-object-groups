@@ -1,35 +1,36 @@
 #include "Group.hpp"
 #include "EditorUI.hpp"
 
-#include <iostream>
-#include <fstream>
-
 #include <alphalaneous.editortab_api/include/EditorTabAPI.hpp>
 
 using namespace matjson;
 
 $on_mod(Loaded) {
     // make sure config file exists
-    auto path = Mod::get()->getConfigDir(true).append("OGv2_config.json");
-    if (!std::filesystem::exists(path)) {
-        auto pathDefault = Mod::get()->getResourcesDir().append("OGv2_config_default.json");
+    asp::fs::Path path = Mod::get()->getConfigDir(true) / "OGv2_config.json";
+    if (!path.exists()) {
+        asp::fs::Path pathDefault = Mod::get()->getResourcesDir() / "OGv2_config_default.json";
         log::info("User config file ({}) not found!", path.string());
-        if (!std::filesystem::exists(pathDefault)) {
+        if (!pathDefault.exists()) {
             // no way to get config
             log::error("DEFAULT CONFIG FILE NOT FOUND! YOU SHOULD NOT HAVE DELETED IT!");
             log::error("PATH: {}", pathDefault.string());
         } else {
-            std::ifstream src(pathDefault, std::ios::binary);
-            std::ofstream dst(path, std::ios::binary);
-            dst << src.rdbuf();
-            log::info("Config file updated from the default config");
+            auto data = file::readString(pathDefault);
+            if (!data) {
+                log::error("Failed to read the default config: {}", data.unwrapErr());
+            } else if (auto res = file::writeString(path, *data); !res) {
+                log::error("Failed to write the config: {}", res.unwrapErr());
+            } else {
+                log::info("Config file updated from the default config");
+            }
         }
     }
 }
 
 
 // write config to json file. Return 0 on success, -1 on file error
-int writeConfigToJson(std::string filename) {
+int writeConfigToJson(asp::fs::PathView filename) {
 
     Value config;
     std::set<uint8_t> savedTabs;
@@ -66,11 +67,7 @@ int writeConfigToJson(std::string filename) {
     });
 
     // write file
-    std::ofstream jsonFile(filename, std::ios::out | std::ios::trunc);
-    if (!jsonFile) return -1;
-    
-    jsonFile << jsonObj.dump() << std::endl;
-    jsonFile.close();
+    if (!file::writeString(filename, jsonObj.dump() + "\n")) return -1;
     
     return 0;
 }
@@ -78,12 +75,12 @@ int writeConfigToJson(std::string filename) {
 
 // load config from json file to global buffers (Global->m_groups)
 // return 0 on success, -1 on file error, -2 on json error
-int readConfigFromJson(std::string filename) {
-    std::ifstream jsonFile(filename);
-    if (!jsonFile) {
+int readConfigFromJson(asp::fs::PathView filename) {
+    auto text = file::readString(filename);
+    if (!text) {
         return -1;
     }
-    auto res = matjson::parse(jsonFile);
+    auto res = matjson::parse(*text);
     if (!res.isOk()) {
         return -2;
     }

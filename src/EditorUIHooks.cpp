@@ -83,8 +83,8 @@ bool MyEditorUI::init(LevelEditorLayer* editorLayer) {
 	}
 	
 	// try to load saved configuration
-	auto file = Mod::get()->getConfigDir(true).append("OGv2_config.json");
-	switch (readConfigFromJson(file.string())) {
+	asp::fs::Path file = Mod::get()->getConfigDir(true) / "OGv2_config.json";
+	switch (readConfigFromJson(file)) {
 		case 0: break; // ok
 		case -1: { // file error
 			callAfterTransition([](){

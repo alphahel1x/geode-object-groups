@@ -1,6 +1,8 @@
 #include <Geode/loader/SettingV3.hpp>
 #include <Geode/loader/Mod.hpp>
 #include <matjson.hpp>
+#include <sstream>
+#include <set>
 
 using namespace geode::prelude;
 

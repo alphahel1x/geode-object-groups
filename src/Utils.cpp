@@ -1,4 +1,5 @@
 #include "ObjectGroups.hpp"
+#include <sstream>
 #include "EditorUI.hpp"
 
 

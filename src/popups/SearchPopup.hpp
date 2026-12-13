@@ -40,11 +40,11 @@ protected:
     }
 
     
-    bool ccTouchBegan(CCTouch*, CCEvent*) override {
-        if (m_input->getInputNode()->m_selected) {
-            return true; // swallow
-        }
-        return false;
+    bool ccTouchBegan(CCTouch* touch, CCEvent*) override {
+        // TextInput::getInputNode() is removed in v6, so we can't ask the old
+        // CCTextInputNode whether it is selected. Swallow touches that land on the input instead.
+        auto local = m_input->getParent()->convertTouchToNodeSpace(touch);
+        return m_input->boundingBox().containsPoint(local);
     }
     void ccTouchMoved(CCTouch*, CCEvent*) override {}
     void ccTouchEnded(CCTouch*, CCEvent*) override {}

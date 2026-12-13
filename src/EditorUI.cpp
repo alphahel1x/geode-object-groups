@@ -909,8 +909,8 @@ void MyEditorUI::onSaveButton(CCObject*) {
 	if (!Global::get().m_hasUnsavedOGChanges) {
 		shortAlert("No changes were made!", 0.8);
 	} else {
-		auto file = Mod::get()->getConfigDir(true).append("OGv2_config.json");
-		int result = writeConfigToJson(file.string());
+		asp::fs::Path file = Mod::get()->getConfigDir(true) / "OGv2_config.json";
+		int result = writeConfigToJson(file);
 		if (result == 0) {
 			Global::get().m_hasUnsavedOGChanges = false;
 			shortAlert("Saved!", 2);

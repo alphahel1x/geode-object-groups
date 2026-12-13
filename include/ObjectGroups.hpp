@@ -163,8 +163,8 @@ std::vector<std::vector<int>> divideGridAlignedObjects(CCArrayExt<GameObject*> o
 float computeMatchRatio(const std::string& target, const std::string& query);
 
 // --------------------------- file --------------------------
-int readConfigFromJson(std::string filename);
-int writeConfigToJson(std::string filename);
+int readConfigFromJson(asp::fs::PathView filename);
+int writeConfigToJson(asp::fs::PathView filename);
 std::string copyGroupAsJson(CreateMenuItem* cmi);
 std::string copyTabAsJson(EditButtonBar* bar);
 void pasteGroupsFromJsonToCurrentTab(std::string data);

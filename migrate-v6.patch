@@ -1,0 +1,187 @@
+diff -ruN orig/include/ObjectGroups.hpp new/include/ObjectGroups.hpp
+--- orig/include/ObjectGroups.hpp	2026-12-13 05:31:56.386462221 +0000
++++ new/include/ObjectGroups.hpp	2026-12-13 05:32:25.089264831 +0000
+@@ -163,8 +163,8 @@
+ float computeMatchRatio(const std::string& target, const std::string& query);
+ 
+ // --------------------------- file --------------------------
+-int readConfigFromJson(std::string filename);
+-int writeConfigToJson(std::string filename);
++int readConfigFromJson(asp::fs::PathView filename);
++int writeConfigToJson(asp::fs::PathView filename);
+ std::string copyGroupAsJson(CreateMenuItem* cmi);
+ std::string copyTabAsJson(EditButtonBar* bar);
+ void pasteGroupsFromJsonToCurrentTab(std::string data);
+diff -ruN orig/mod.json new/mod.json
+--- orig/mod.json	2026-12-13 05:31:56.386336858 +0000
++++ new/mod.json	2026-12-13 05:32:25.089081937 +0000
+@@ -1,5 +1,5 @@
+ {
+-	"geode": "5.7.1",
++	"geode": "6.0.0",
+ 	"gd": {
+ 		"win": "2.2081",
+ 		"android": "2.2081",
+diff -ruN orig/src/EditorUI.cpp new/src/EditorUI.cpp
+--- orig/src/EditorUI.cpp	2026-12-13 05:31:56.386546724 +0000
++++ new/src/EditorUI.cpp	2026-12-13 05:32:25.090983661 +0000
+@@ -909,8 +909,8 @@
+ 	if (!Global::get().m_hasUnsavedOGChanges) {
+ 		shortAlert("No changes were made!", 0.8);
+ 	} else {
+-		auto file = Mod::get()->getConfigDir(true).append("OGv2_config.json");
+-		int result = writeConfigToJson(file.string());
++		asp::fs::Path file = Mod::get()->getConfigDir(true) / "OGv2_config.json";
++		int result = writeConfigToJson(file);
+ 		if (result == 0) {
+ 			Global::get().m_hasUnsavedOGChanges = false;
+ 			shortAlert("Saved!", 2);
+diff -ruN orig/src/EditorUIHooks.cpp new/src/EditorUIHooks.cpp
+--- orig/src/EditorUIHooks.cpp	2026-12-13 05:31:56.386575590 +0000
++++ new/src/EditorUIHooks.cpp	2026-12-13 05:32:25.091113185 +0000
+@@ -83,8 +83,8 @@
+ 	}
+ 	
+ 	// try to load saved configuration
+-	auto file = Mod::get()->getConfigDir(true).append("OGv2_config.json");
+-	switch (readConfigFromJson(file.string())) {
++	asp::fs::Path file = Mod::get()->getConfigDir(true) / "OGv2_config.json";
++	switch (readConfigFromJson(file)) {
+ 		case 0: break; // ok
+ 		case -1: { // file error
+ 			callAfterTransition([](){
+diff -ruN orig/src/FileUtils.cpp new/src/FileUtils.cpp
+--- orig/src/FileUtils.cpp	2026-12-13 05:31:56.386597263 +0000
++++ new/src/FileUtils.cpp	2026-12-13 05:32:25.090786045 +0000
+@@ -1,35 +1,36 @@
+ #include "Group.hpp"
+ #include "EditorUI.hpp"
+ 
+-#include <iostream>
+-#include <fstream>
+-
+ #include <alphalaneous.editortab_api/include/EditorTabAPI.hpp>
+ 
+ using namespace matjson;
+ 
+ $on_mod(Loaded) {
+     // make sure config file exists
+-    auto path = Mod::get()->getConfigDir(true).append("OGv2_config.json");
+-    if (!std::filesystem::exists(path)) {
+-        auto pathDefault = Mod::get()->getResourcesDir().append("OGv2_config_default.json");
++    asp::fs::Path path = Mod::get()->getConfigDir(true) / "OGv2_config.json";
++    if (!path.exists()) {
++        asp::fs::Path pathDefault = Mod::get()->getResourcesDir() / "OGv2_config_default.json";
+         log::info("User config file ({}) not found!", path.string());
+-        if (!std::filesystem::exists(pathDefault)) {
++        if (!pathDefault.exists()) {
+             // no way to get config
+             log::error("DEFAULT CONFIG FILE NOT FOUND! YOU SHOULD NOT HAVE DELETED IT!");
+             log::error("PATH: {}", pathDefault.string());
+         } else {
+-            std::ifstream src(pathDefault, std::ios::binary);
+-            std::ofstream dst(path, std::ios::binary);
+-            dst << src.rdbuf();
+-            log::info("Config file updated from the default config");
++            auto data = file::readString(pathDefault);
++            if (!data) {
++                log::error("Failed to read the default config: {}", data.unwrapErr());
++            } else if (auto res = file::writeString(path, *data); !res) {
++                log::error("Failed to write the config: {}", res.unwrapErr());
++            } else {
++                log::info("Config file updated from the default config");
++            }
+         }
+     }
+ }
+ 
+ 
+ // write config to json file. Return 0 on success, -1 on file error
+-int writeConfigToJson(std::string filename) {
++int writeConfigToJson(asp::fs::PathView filename) {
+ 
+     Value config;
+     std::set<uint8_t> savedTabs;
+@@ -66,11 +67,7 @@
+     });
+ 
+     // write file
+-    std::ofstream jsonFile(filename, std::ios::out | std::ios::trunc);
+-    if (!jsonFile) return -1;
+-    
+-    jsonFile << jsonObj.dump() << std::endl;
+-    jsonFile.close();
++    if (!file::writeString(filename, jsonObj.dump() + "\n")) return -1;
+     
+     return 0;
+ }
+@@ -78,12 +75,12 @@
+ 
+ // load config from json file to global buffers (Global->m_groups)
+ // return 0 on success, -1 on file error, -2 on json error
+-int readConfigFromJson(std::string filename) {
+-    std::ifstream jsonFile(filename);
+-    if (!jsonFile) {
++int readConfigFromJson(asp::fs::PathView filename) {
++    auto text = file::readString(filename);
++    if (!text) {
+         return -1;
+     }
+-    auto res = matjson::parse(jsonFile);
++    auto res = matjson::parse(*text);
+     if (!res.isOk()) {
+         return -2;
+     }
+diff -ruN orig/src/GameManager.cpp new/src/GameManager.cpp
+--- orig/src/GameManager.cpp	2026-12-13 05:31:56.386616651 +0000
++++ new/src/GameManager.cpp	2026-12-13 05:32:25.091250454 +0000
+@@ -2,7 +2,7 @@
+ #include <Geode/modify/GameManager.hpp>
+ 
+ class $modify(GameManager) {
+-    gd::string stringForCustomObject(int customObjectID) {
++    std::string stringForCustomObject(int customObjectID) {
+         if (isMyCustomObject(customObjectID)) {
+             if (auto editor = Global::editor()) {
+                 auto &cuObjs = editor->m_fields->myCustomObjects;
+diff -ruN orig/src/Utils.cpp new/src/Utils.cpp
+--- orig/src/Utils.cpp	2026-12-13 05:31:56.386706164 +0000
++++ new/src/Utils.cpp	2026-12-13 05:32:25.091579972 +0000
+@@ -1,4 +1,5 @@
+ #include "ObjectGroups.hpp"
++#include <sstream>
+ #include "EditorUI.hpp"
+ 
+ 
+diff -ruN orig/src/popups/SearchPopup.hpp new/src/popups/SearchPopup.hpp
+--- orig/src/popups/SearchPopup.hpp	2026-12-13 05:31:56.386850375 +0000
++++ new/src/popups/SearchPopup.hpp	2026-12-13 05:32:25.091354629 +0000
+@@ -40,11 +40,11 @@
+     }
+ 
+     
+-    bool ccTouchBegan(CCTouch*, CCEvent*) override {
+-        if (m_input->getInputNode()->m_selected) {
+-            return true; // swallow
+-        }
+-        return false;
++    bool ccTouchBegan(CCTouch* touch, CCEvent*) override {
++        // TextInput::getInputNode() is removed in v6, so we can't ask the old
++        // CCTextInputNode whether it is selected. Swallow touches that land on the input instead.
++        auto local = m_input->getParent()->convertTouchToNodeSpace(touch);
++        return m_input->boundingBox().containsPoint(local);
+     }
+     void ccTouchMoved(CCTouch*, CCEvent*) override {}
+     void ccTouchEnded(CCTouch*, CCEvent*) override {}
+diff -ruN orig/src/settings/MultiBool.cpp new/src/settings/MultiBool.cpp
+--- orig/src/settings/MultiBool.cpp	2026-12-13 05:31:56.386878395 +0000
++++ new/src/settings/MultiBool.cpp	2026-12-13 05:32:25.091693258 +0000
+@@ -1,6 +1,8 @@
+ #include <Geode/loader/SettingV3.hpp>
+ #include <Geode/loader/Mod.hpp>
+ #include <matjson.hpp>
++#include <sstream>
++#include <set>
+ 
+ using namespace geode::prelude;
+ 
