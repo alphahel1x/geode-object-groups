@@ -544,7 +544,9 @@ void MyEditorUI::updateHover(float dt) {
 	// now check, which elements in EditorUI are actually hovered
 
 	// check OPENED/HOVERED/PINNED groups at first
-	CCPoint posOnPinnedLayer = m_fields->pinnedGroupsNode->convertToNodeSpace(mouse);
+	auto pinnedGroupsNode = m_fields->pinnedGroupsNode;
+	if (!pinnedGroupsNode) return closeHoveredGroup();
+	CCPoint posOnPinnedLayer = pinnedGroupsNode->convertToNodeSpace(mouse);
 
 	// check HOVERED group from last frame
 	if (openedOrHoveredGroup && openedOrHoveredGroup->getState() == GroupState::HOVERED) {
@@ -556,7 +558,7 @@ void MyEditorUI::updateHover(float dt) {
 	}
 
 	// check OPENED or PINNED groups
-	for (auto ch : m_fields->pinnedGroupsNode->getChildrenExt<Group>()) {
+	for (auto ch : pinnedGroupsNode->getChildrenExt<Group>()) {
 		if (ch->boundingBox().containsPoint(posOnPinnedLayer)) {
 			if (Global::get().m_settings.m_ignoreHoveredGroups) {
 				if (ch->getState() == GroupState::HOVERED) {
@@ -597,7 +599,9 @@ void MyEditorUI::updateHover(float dt) {
 	}
 
 	auto firstButton = static_cast<CCNode*>(currentBar->m_buttonArray->objectAtIndex(firstIndex));
+	if (!firstButton) return closeHoveredGroup();
 	auto menu = firstButton->getParent();
+	if (!menu) return closeHoveredGroup();
 
 	// check hover over button menu
 	CCPoint posOnMenu = menu->convertToNodeSpace(mouse);
